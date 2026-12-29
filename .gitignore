@@ -1,0 +1,20 @@
+## .NET / Visual Studio
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.cache
+*.log
+artifacts/
+
+## Environment & secrets
+.env
+*.local.json
+appsettings.Local.json
+
+## OS / Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
