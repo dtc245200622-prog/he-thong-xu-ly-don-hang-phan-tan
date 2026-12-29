@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hệ thống Xử lý Đơn hàng Phân tán</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js" defer></script>
+  <script src="config.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+            <path d="m3.3 7 8.7 5 8.7-5" />
+            <path d="M12 22V12" />
+          </svg>
+        </div>
+        <div>
+          <h1>Hệ thống Xử lý Đơn hàng Phân tán</h1>
+          <p class="subtitle">Order API · RabbitMQ · Order Worker · SQL Server · SignalR</p>
+        </div>
+      </div>
+
+      <div class="topbar-status">
+        <div id="api-badge" class="conn-badge badge-neutral">
+          <span class="dot"></span>
+          <span>API: Đang kiểm tra</span>
+        </div>
+        <div id="signalr-badge" class="conn-badge badge-neutral">
+          <span class="dot"></span>
+          <span>SignalR: Đang kết nối</span>
+        </div>
+        <button id="btn-refresh" class="btn btn-secondary btn-sm" type="button" title="Làm mới dữ liệu">
+          Làm mới
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- KPI Strip -->
+    <section class="kpi-grid" aria-label="Thống kê đơn hàng">
+      <div class="kpi-card">
+        <span class="kpi-label">Tổng đơn hàng</span>
+        <strong id="kpi-total" class="kpi-value">0</strong>
+      </div>
+      <div class="kpi-card kpi-pending">
+        <span class="kpi-label">Chờ xử lý (Pending)</span>
+        <strong id="kpi-pending" class="kpi-value">0</strong>
+      </div>
+      <div class="kpi-card kpi-processing">
+        <span class="kpi-label">Đang xử lý (Processing)</span>
+        <strong id="kpi-processing" class="kpi-value">0</strong>
+      </div>
+      <div class="kpi-card kpi-completed">
+        <span class="kpi-label">Hoàn thành (Completed)</span>
+        <strong id="kpi-completed" class="kpi-value">0</strong>
+      </div>
+      <div class="kpi-card kpi-failed">
+        <span class="kpi-label">Thất bại (Failed)</span>
+        <strong id="kpi-failed" class="kpi-value">0</strong>
+      </div>
+      <div class="kpi-card kpi-revenue">
+        <span class="kpi-label">Doanh thu hoàn tất</span>
+        <strong id="kpi-revenue" class="kpi-value">0 ₫</strong>
+      </div>
+    </section>
+
+    <section class="main-grid">
+      <!-- Left: Create Order Form -->
+      <div class="card">
+        <div class="card-header">
+          <h2>Tạo đơn hàng mới</h2>
+          <div class="preset-group">
+            <button id="btn-preset-ok" type="button" class="btn btn-ghost btn-xs">Mẫu thành công</button>
+            <button id="btn-preset-fail" type="button" class="btn btn-ghost btn-xs btn-danger-text">Mẫu thất bại</button>
+          </div>
+        </div>
+
+        <form id="create-order-form" class="form-body">
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="customer-name">Khách hàng *</label>
+              <input id="customer-name" type="text" required placeholder="VD: Nguyễn Văn An" maxlength="150" />
+            </div>
+            <div class="form-group">
+              <label for="customer-email">Email</label>
+              <input id="customer-email" type="email" placeholder="an@example.com" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="order-note">Ghi chú</label>
+            <input id="order-note" type="text" placeholder="Ghi chú giao hàng (tuỳ chọn)" maxlength="500" />
+          </div>
+
+          <div class="items-header">
+            <label>Danh sách sản phẩm *</label>
+            <button id="btn-add-item" type="button" class="btn btn-secondary btn-xs">+ Thêm sản phẩm</button>
+          </div>
+
+          <div id="items-container" class="items-container"></div>
+
+          <div class="form-summary">
+            <span>Tổng tiền dự kiến</span>
+            <strong id="order-total-preview">0 ₫</strong>
+          </div>
+
+          <div id="form-error" class="alert alert-error hidden"></div>
+
+          <button id="btn-submit-order" type="submit" class="btn btn-primary btn-block">
+            Gửi đơn hàng vào hệ thống
+          </button>
+
+          <p class="form-hint">
+            Gợi ý test luồng <strong>Failed</strong>: nhập số lượng &gt; 100, tên sản phẩm chứa
+            <code>OUT_OF_STOCK</code> / <code>FAIL</code>, hoặc email kết thúc bằng <code>@fail.test</code>.
+          </p>
+        </form>
+      </div>
+
+      <!-- Right: Orders List -->
+      <div class="card">
+        <div class="card-header">
+          <h2>Danh sách đơn hàng</h2>
+          <span id="orders-count-label" class="muted">0 đơn</span>
+        </div>
+
+        <div class="toolbar">
+          <input id="search-input" type="search" placeholder="Tìm mã đơn, tên khách hàng, email..." />
+          <div class="filter-pills" role="group" aria-label="Lọc theo trạng thái">
+            <button type="button" class="pill active" data-status="">Tất cả</button>
+            <button type="button" class="pill" data-status="Pending">Pending</button>
+            <button type="button" class="pill" data-status="Processing">Processing</button>
+            <button type="button" class="pill" data-status="Completed">Completed</button>
+            <button type="button" class="pill" data-status="Failed">Failed</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="orders-table">
+            <thead>
+              <tr>
+                <th>Mã đơn</th>
+                <th>Khách hàng</th>
+                <th>SL</th>
+                <th>Tổng tiền</th>
+                <th>Trạng thái</th>
+                <th>Tạo lúc</th>
+              </tr>
+            </thead>
+            <tbody id="orders-tbody">
+              <tr>
+                <td colspan="6" class="empty-cell">Chưa có đơn hàng nào. Hãy tạo đơn hàng đầu tiên!</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom: Live SignalR Feed -->
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2>Thông báo thời gian thực (SignalR)</h2>
+          <p class="muted small">Sự kiện <code>OrderStatusChanged</code> đẩy trực tiếp từ Notification Service</p>
+        </div>
+        <button id="btn-clear-feed" type="button" class="btn btn-ghost btn-xs">Xoá hiển thị</button>
+      </div>
+      <ul id="notification-feed" class="notification-feed">
+        <li class="feed-empty">Đang chờ sự kiện thay đổi trạng thái đơn hàng...</li>
+      </ul>
+    </section>
+  </main>
+
+  <!-- Order Detail Modal -->
+  <div id="detail-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-title">Chi tiết đơn hàng</h3>
+          <p id="modal-subtitle" class="muted small"></p>
+        </div>
+        <button id="btn-close-modal" type="button" class="btn btn-ghost btn-sm" aria-label="Đóng">✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Toast stack -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+</body>
+</html>
